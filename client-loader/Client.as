@@ -114,12 +114,16 @@ package
       public var aseerPhase:String = "boot";
       public var aseerError:String = "";
       public var aseerRetryCount:int = 0;
+
+      // 仅记录下载进度和阶段完成。重试、打开连接和错误不延长应用层恢复时限。
+      public var aseerProgress:int = 0;
       private var _traceCallback:Function;
       private var _dllRetryCount:int = 0;
       private var _dllRetryPending:Boolean = false;
       private var _phaseWatch:Timer;
       private var _phaseSince:int = 0;
       private var _lastProgressAt:int = 0;
+      private var _lastBytesLoaded:Number = 0;
       private var _phaseRetryCount:int = 0;
       private var _phaseWatchEnded:Boolean = false;
       
@@ -201,6 +205,7 @@ package
       private function loadXML(param1:String, param2:Function) : void
       {
          this.disposeXMLLoader();
+         this._lastBytesLoaded = 0;
          this._xmlloader = new XMLLoader();
          this._xmlloader.addEventListener(XMLEvent.COMPLETE,param2);
          this._xmlloader.addEventListener(ProgressEvent.PROGRESS,this.onLoadingProgress);
@@ -226,7 +231,9 @@ package
          {
             return;
          }
-         if(this.aseerPhase == "all-dlls-loaded" || this.aseerPhase == "main-entry-setup" ||
+         // 版本管理器独立重试，避免重复请求和回调。
+         if(this.aseerPhase == "version-load" || this.aseerPhase == "all-dlls-loaded" ||
+            this.aseerPhase == "main-entry-setup" ||
             this.aseerPhase == "main-entry-returned" || this.aseerPhase == "entering")
          {
             return;
@@ -264,12 +271,6 @@ package
          {
             case "config-load":
                this.loadConfig();
-               break;
-            case "version-load":
-               // TaomeeVersionManager 自己会在失败后重试；重复调用 load() 会留下
-               // 多个在途请求并可能重复触发 onVersionComplete，这里只等待并由
-               // 上层恢复提示兜底。
-               this.clientLog("client version load stalled; waiting for version retry");
                break;
             case "version-loaded":
                this.onVersionComplete();
@@ -390,7 +391,13 @@ package
          this.phase("version-load");
          var _loc1_:TaomeeVersionManager = TaomeeVersionManager.getInstance();
          TaomeeVersionManager.getInstance().devModeEnabled = this._isDebug;
-         TaomeeVersionManager.getInstance().load(this._versionURL,this.onVersionComplete);
+         _loc1_.load(this._versionURL,this.onVersionComplete,this.onLoadingProgress,
+            this.PHASE_MAX_RETRIES,this.onVersionFailed);
+      }
+
+      private function onVersionFailed() : void
+      {
+         this.aseerError = "version-load-failed";
       }
       
       private function onVersionComplete() : void
@@ -398,9 +405,11 @@ package
          this.phase("version-loaded");
          this.aseerError = "";
          this.disposeAssetsLoader();
+         this._lastBytesLoaded = 0;
          this._assetsLoader = new AssetsLoader(this._assetsURL);
          this._assetsLoader.addEventListener(Event.OPEN,this.onAssetsOpen);
          this._assetsLoader.addEventListener(Event.COMPLETE,this.onAssetsComplete);
+         this._assetsLoader.loader.contentLoaderInfo.addEventListener(ProgressEvent.PROGRESS,this.onLoadingProgress);
          this._assetsLoader.loader.contentLoaderInfo.addEventListener(IOErrorEvent.IO_ERROR,this.onAssetsError);
          this._assetsLoader.loader.contentLoaderInfo.addEventListener(SecurityErrorEvent.SECURITY_ERROR,this.onAssetsError);
       }
@@ -418,6 +427,7 @@ package
             _loc1_.removeEventListener(Event.OPEN,this.onAssetsOpen);
             _loc1_.removeEventListener(Event.COMPLETE,this.onAssetsComplete);
             var _loc2_:LoaderInfo = _loc1_.loader.contentLoaderInfo;
+            _loc2_.removeEventListener(ProgressEvent.PROGRESS,this.onLoadingProgress);
             _loc2_.removeEventListener(IOErrorEvent.IO_ERROR,this.onAssetsError);
             _loc2_.removeEventListener(SecurityErrorEvent.SECURITY_ERROR,this.onAssetsError);
             _loc1_.loader.close();
@@ -454,6 +464,7 @@ package
          var _loc9_:Array = null;
          this._assetsLoader.removeEventListener(Event.OPEN,this.onAssetsOpen);
          this._assetsLoader.removeEventListener(Event.COMPLETE,this.onAssetsComplete);
+         this._assetsLoader.loader.contentLoaderInfo.removeEventListener(ProgressEvent.PROGRESS,this.onLoadingProgress);
          this._assetsLoader.loader.contentLoaderInfo.removeEventListener(IOErrorEvent.IO_ERROR,this.onAssetsError);
          this._assetsLoader.loader.contentLoaderInfo.removeEventListener(SecurityErrorEvent.SECURITY_ERROR,this.onAssetsError);
          removeChild(this._enterTxt);
@@ -626,6 +637,7 @@ package
       private function onDLLOpen(param1:TextEvent) : void
       {
          this._lastProgressAt = getTimer();
+         this._lastBytesLoaded = 0;
          this.phase("dll-loading");
          this._loading.title = param1.text;
       }
@@ -693,9 +705,16 @@ package
          {
             return;
          }
+         if(param1 == "config-loaded" || param1 == "version-loaded" || param1 == "assets-loaded" ||
+            param1 == "server-xml-loaded" || param1 == "word-xml-loaded" || param1 == "dll-xml-loaded" ||
+            param1 == "server-name-loaded" || param1 == "login-component-loading" || param1 == "login-downloaded")
+         {
+            this.aseerProgress++;
+         }
          this.aseerPhase = param1;
          this._phaseSince = getTimer();
          this._lastProgressAt = this._phaseSince;
+         this._lastBytesLoaded = 0;
          this._phaseRetryCount = 0;
          this.clientLog("client phase=" + param1);
          if(param1 == "login-ready")
@@ -909,6 +928,12 @@ package
       
       private function onLoadingProgress(param1:ProgressEvent) : void
       {
+         if(param1.bytesLoaded <= 0 || param1.bytesLoaded == this._lastBytesLoaded)
+         {
+            return;
+         }
+         this._lastBytesLoaded = param1.bytesLoaded;
+         this.aseerProgress++;
          this._lastProgressAt = getTimer();
          if(this._loading == null)
          {

@@ -1,5 +1,6 @@
 package com.taomee.plugins.versionManager
 {
+   import flash.events.ProgressEvent;
    import flash.net.URLRequest;
    import flash.utils.Dictionary;
    import flash.utils.setTimeout;
@@ -24,6 +25,9 @@ package com.taomee.plugins.versionManager
       private var _url:String;
       
       private var _loadedHandler:Function;
+      private var _progressHandler:Function;
+      private var _failedHandler:Function;
+      private var _retriesLeft:int;
       
       private var _devRand:uint = 0;
       
@@ -190,10 +194,14 @@ package com.taomee.plugins.versionManager
          return new Date(this._lastModifiedTime * 1000);
       }
       
-      public function load(param1:String, param2:Function) : void
+      public function load(param1:String, param2:Function, progress:Function = null,
+         maxRetries:int = 2, failed:Function = null) : void
       {
          this._url = param1;
          this._loadedHandler = param2;
+         this._progressHandler = progress;
+         this._failedHandler = failed;
+         this._retriesLeft = maxRetries;
          this.startLoad();
       }
       
@@ -202,6 +210,10 @@ package com.taomee.plugins.versionManager
          this._fileLoader = new TaomeeVersionLoader();
          this._fileLoader.addEventListener(TaomeeVersionEvent.VERSION_LOADED,this.versionLoadedHandler);
          this._fileLoader.addEventListener(TaomeeVersionEvent.VERSION_LOAD_ERROR,this.versionLoadErrorHandler);
+         if(this._progressHandler != null)
+         {
+            this._fileLoader.addEventListener(ProgressEvent.PROGRESS,this._progressHandler);
+         }
          var _loc1_:String = this._url;
          var _loc2_:int = _loc1_.indexOf("?");
          if(_loc2_ > -1)
@@ -218,7 +230,11 @@ package com.taomee.plugins.versionManager
       private function endLoad() : void
       {
          this._fileLoader.removeEventListener(TaomeeVersionEvent.VERSION_LOADED,this.versionLoadedHandler);
-         this._fileLoader.removeEventListener(TaomeeVersionEvent.VERSION_LOADED,this.versionLoadErrorHandler);
+         this._fileLoader.removeEventListener(TaomeeVersionEvent.VERSION_LOAD_ERROR,this.versionLoadErrorHandler);
+         if(this._progressHandler != null)
+         {
+            this._fileLoader.removeEventListener(ProgressEvent.PROGRESS,this._progressHandler);
+         }
          this._fileLoader = null;
       }
       
@@ -243,6 +259,15 @@ package com.taomee.plugins.versionManager
       private function versionLoadErrorHandler(param1:TaomeeVersionEvent) : void
       {
          this.endLoad();
+         if(this._retriesLeft <= 0)
+         {
+            if(this._failedHandler != null)
+            {
+               this._failedHandler();
+            }
+            return;
+         }
+         this._retriesLeft--;
          setTimeout(this.startLoad,1000);
       }
    }

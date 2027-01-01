@@ -75,6 +75,8 @@ package aseer
         private var _gameWatch:Timer;
         private var _preLoginWatch:Timer;
         private var _preLoginStarted:int = 0;
+        private var _preLoginLastProgress:int = 0;
+        private var _preLoginProgress:int = 0;
         private var _preLoginNoticeActive:Boolean = false;
         private var _preLoginAutoRestartAttempted:Boolean = false;
         private var _speedTimer:Timer;
@@ -1654,6 +1656,8 @@ package aseer
                 return;
             }
             _preLoginStarted = getTimer();
+            _preLoginLastProgress = _preLoginStarted;
+            _preLoginProgress = readClientInt("aseerProgress");
             _preLoginWatch = new Timer(1000);
             _preLoginWatch.addEventListener(TimerEvent.TIMER, onPreLoginWatch);
             _preLoginWatch.start();
@@ -1687,6 +1691,12 @@ package aseer
             }
             var now:int = getTimer();
             var elapsed:int = now - _preLoginStarted;
+            var progress:int = readClientInt("aseerProgress");
+            if (progress != _preLoginProgress)
+            {
+                _preLoginProgress = progress;
+                _preLoginLastProgress = now;
+            }
             var phase:String = readClientString("aseerPhase");
             var clientError:String = readClientString("aseerError");
             if (clientError != "" || elapsed >= 30000)
@@ -1694,7 +1704,7 @@ package aseer
                 showLoadNotice(phase, clientError, elapsed);
                 _preLoginNoticeActive = true;
             }
-            if (!_preLoginAutoRestartAttempted && elapsed >= 75000 &&
+            if (!_preLoginAutoRestartAttempted && now - _preLoginLastProgress >= 75000 &&
                 (_preLoginNoticeActive || clientError != ""))
             {
                 if (claimPreLoginAutoRestart())

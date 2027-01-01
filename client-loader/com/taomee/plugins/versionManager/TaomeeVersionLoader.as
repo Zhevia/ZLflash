@@ -2,6 +2,7 @@ package com.taomee.plugins.versionManager
 {
    import flash.events.Event;
    import flash.events.EventDispatcher;
+   import flash.events.ProgressEvent;
    import flash.events.IOErrorEvent;
    import flash.events.SecurityErrorEvent;
    import flash.net.URLLoader;
@@ -34,6 +35,7 @@ package com.taomee.plugins.versionManager
       private function startLoadConfig() : void
       {
          this._configLoader = new URLLoader();
+         this._configLoader.addEventListener(ProgressEvent.PROGRESS,dispatchEvent);
          this._configLoader.addEventListener(Event.COMPLETE,this.configLoadedHandler);
          this._configLoader.addEventListener(IOErrorEvent.IO_ERROR,this.configErrorHandler);
          this._configLoader.addEventListener(SecurityErrorEvent.SECURITY_ERROR,this.configErrorHandler);
@@ -42,7 +44,7 @@ package com.taomee.plugins.versionManager
       
       private function configErrorHandler(param1:Event) : void
       {
-         throw new Error("版本配置文件加载失败");
+         dispatchEvent(new TaomeeVersionEvent(TaomeeVersionEvent.VERSION_LOAD_ERROR));
       }
       
       private function configLoadedHandler(param1:Event) : void
@@ -52,6 +54,7 @@ package com.taomee.plugins.versionManager
          this._newURL = this._fileURL.slice(0,_loc2_ != -1 ? _loc2_ : 0);
          this._newURL = this._newURL + "/version" + this._lastModifiedTime + ".swf";
          this._fileStreamLoader = new URLStream();
+         this._fileStreamLoader.addEventListener(ProgressEvent.PROGRESS,dispatchEvent);
          this._fileStreamLoader.addEventListener(Event.COMPLETE,this.fileLoadedHandler);
          this._fileStreamLoader.addEventListener(IOErrorEvent.IO_ERROR,this.fileErrorHandler);
          this._fileStreamLoader.addEventListener(SecurityErrorEvent.SECURITY_ERROR,this.fileErrorHandler);
@@ -60,7 +63,7 @@ package com.taomee.plugins.versionManager
       
       private function fileErrorHandler(param1:Event) : void
       {
-         throw new Error("版本文件加载失败");
+         dispatchEvent(new TaomeeVersionEvent(TaomeeVersionEvent.VERSION_LOAD_ERROR));
       }
       
       private function fileLoadedHandler(param1:Event) : void
